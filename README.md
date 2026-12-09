@@ -363,11 +363,39 @@ source .venv/bin/activate
 pip install -r backend/requirements.txt
 ```
 
-### 3. Prepare Local Dataset Files
+### 3. Start the Backend Server (FastAPI)
+
+From `backend/` (with `.venv` activated):
+
+```powershell
+cd backend
+uvicorn app.main:app --reload --port 8000
+```
+
+- Health check: `http://127.0.0.1:8000/api/health`
+- Interactive OpenAPI docs: `http://127.0.0.1:8000/docs`
+
+Run backend tests from `backend/`:
+
+```powershell
+pytest
+```
+
+### 4. Start the Frontend Shell (React + Vite)
+
+From `frontend/`:
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+The Vite dev server runs at `http://localhost:5173` and proxies `/api` requests to the FastAPI backend (`http://127.0.0.1:8000`).
+
+### 5. Prepare Local Dataset Files
 
 Follow [data/README.md](data/README.md) to download or extract the shared dataset files into `data/raw/`.
-
-*(Backend server and frontend `npm run dev` instructions will be added as those modules are implemented.)*
 
 ---
 

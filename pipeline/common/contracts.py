@@ -1,36 +1,140 @@
-"""Interface protocols and structural validators for pipeline modules."""
+"""Shared module interface contracts and canonical field constants.
 
-from typing import Any, Optional, Protocol
+These contracts align Member 1 (ingestion), Member 2 (preprocessing/features),
+Member 3 (anomaly detection), Member 4 (RCA), and Member 5 (backend/dashboard).
+"""
 
-from pipeline.common.schemas import (
-    AnomalyEvent,
-    DetectionResult,
-    PipelineRunSummary,
-    PreprocessedTelemetryBundle,
-    RawDatasetBundle,
-    RcaResult,
+from __future__ import annotations
+
+from typing import Any, Literal, Optional, Protocol, TypedDict
+
+
+# Canonical metadata columns expected in Member 2's per-service/per-window feature table.
+FEATURE_TABLE_META_COLUMNS: tuple[str, ...] = (
+    "service_id",
+    "window_start",
+    "window_end",
 )
+
+# Optional ground-truth columns (present only when dataset supplies validated labels).
+OPTIONAL_LABEL_COLUMNS: tuple[str, ...] = (
+    "label",
+    "is_anomaly",
+    "fault_onset_time",
+    "root_cause_service",
+)
+
+# Prefix convention for missing-signal indicator columns emitted by preprocessing.
+MISSING_INDICATOR_PREFIX = "missing_"
+
+SUPPORTED_DETECTORS: tuple[str, ...] = (
+    "baseline_zscore",
+    "isolation_forest",
+)
+
+
+class AnomalyRecord(TypedDict):
+    """Single detected anomalous observation or time window."""
+
+    anomaly_id: str
+    service_id: str
+    start_time: str
+    end_time: str
+    anomaly_score: float
+    is_anomaly: bool
+    detector_name: str
+    feature_context: dict[str, float | None]
+    missing_features: list[str]
+
+
+class WindowScoreRecord(TypedDict):
+    """Scored observation or time window (both normal and anomalous)."""
+
+    service_id: str
+    start_time: str
+    end_time: str
+    anomaly_score: float
+    is_anomaly: bool
+    split: Literal["train", "eval", "all"]
+    feature_context: dict[str, float | None]
+
+
+class DetectionSummary(TypedDict):
+    """Aggregate summary statistics for an anomaly detection run."""
+
+    total_windows: int
+    anomaly_count: int
+    services_affected: list[str]
+    feature_columns_used: list[str]
+    skipped_missing_rows: int
+
+
+class DetectionEvaluation(TypedDict):
+    """Evaluation metrics computed only when valid ground-truth labels exist."""
+
+    label_column: str
+    eval_split: str
+    support_total: int
+    support_positive: int
+    support_negative: int
+    precision: float
+    recall: float
+    f1_score: float
+    false_positive_rate: float
+    detection_delay_seconds: float | None
+    notes: list[str]
+
+
+class DetectionResult(TypedDict):
+    """Contract returned by ``detect_anomalies(feature_df, config)``."""
+
+    detector_name: str
+    status: Literal["completed", "skipped", "failed"]
+    config_used: dict[str, Any]
+    summary: DetectionSummary
+    anomalies: list[AnomalyRecord]
+    window_scores: list[WindowScoreRecord]
+    evaluation: DetectionEvaluation | None
+    warnings: list[str]
+
+
+class RCACandidate(TypedDict):
+    """Single ranked root-cause hypothesis returned by Member 4's RCA module."""
+
+    service_id: str
+    rank: int
+    score: float
+    evidence: list[str]
+    uncertainty: list[str]
+
+
+class AnomalyRCAResult(TypedDict):
+    """RCA output per detected anomaly window."""
+
+    anomaly_id: str
+    ranked_candidates: list[RCACandidate]
+    diagnosis_note: str
 
 
 class DatasetLoader(Protocol):
     """Member 1 interface: load raw telemetry tables and dataset metadata."""
 
-    def __call__(self, dataset_id: str) -> RawDatasetBundle: ...
+    def __call__(self, dataset_id: str) -> dict[str, Any]: ...
 
 
 class TelemetryPreprocessor(Protocol):
     """Member 2 interface: clean, align, and extract per-window features."""
 
     def __call__(
-        self, raw_data: RawDatasetBundle, config: dict[str, Any]
-    ) -> PreprocessedTelemetryBundle: ...
+        self, raw_data: dict[str, Any], config: dict[str, Any]
+    ) -> dict[str, Any]: ...
 
 
 class AnomalyDetector(Protocol):
     """Member 3 interface: detect anomalous intervals and attach scores."""
 
     def __call__(
-        self, feature_df: Any, config: dict[str, Any]
+        self, feature_df: Any, config: Optional[dict[str, Any]] = None
     ) -> DetectionResult: ...
 
 
@@ -39,11 +143,11 @@ class RootCauseAnalyzer(Protocol):
 
     def __call__(
         self,
-        anomalies: list[AnomalyEvent],
+        anomalies: list[AnomalyRecord],
         telemetry: Any,
         topology: Optional[Any] = None,
         config: Optional[dict[str, Any]] = None,
-    ) -> RcaResult: ...
+    ) -> dict[str, Any]: ...
 
 
 class AnalysisOrchestrator(Protocol):
@@ -51,7 +155,7 @@ class AnalysisOrchestrator(Protocol):
 
     def __call__(
         self, dataset_id: str, config: dict[str, Any]
-    ) -> PipelineRunSummary: ...
+    ) -> dict[str, Any]: ...
 
 
 def _require_keys(payload: dict[str, Any], required: tuple[str, ...], name: str) -> None:
@@ -94,7 +198,16 @@ def validate_detection_result(result: dict[str, Any]) -> None:
     """Validate structural contract for Member 3 output."""
     _require_keys(
         result,
-        ("detector_name", "anomalies", "scored_df", "summary"),
+        (
+            "detector_name",
+            "status",
+            "config_used",
+            "summary",
+            "anomalies",
+            "window_scores",
+            "evaluation",
+            "warnings",
+        ),
         "DetectionResult",
     )
     if not isinstance(result["anomalies"], list):
@@ -110,9 +223,10 @@ def validate_detection_result(result: dict[str, Any]) -> None:
                 "anomaly_score",
                 "is_anomaly",
                 "detector_name",
-                "feature_summary",
+                "feature_context",
+                "missing_features",
             ),
-            "AnomalyEvent",
+            "AnomalyRecord",
         )
 
 
@@ -122,21 +236,14 @@ def validate_rca_result(result: dict[str, Any]) -> None:
     for hyp in result["hypotheses"]:
         _require_keys(
             hyp,
-            ("anomaly_id", "ranked_candidates", "diagnosis_note", "topology_available"),
-            "RcaHypothesis",
+            ("anomaly_id", "ranked_candidates", "diagnosis_note"),
+            "AnomalyRCAResult",
         )
         for cand in hyp["ranked_candidates"]:
             _require_keys(
                 cand,
-                (
-                    "service_id",
-                    "rank",
-                    "score",
-                    "evidence",
-                    "uncertainty",
-                    "score_breakdown",
-                ),
-                "RcaCandidate",
+                ("service_id", "rank", "score", "evidence", "uncertainty"),
+                "RCACandidate",
             )
             if cand["rank"] < 1:
-                raise ValueError("RcaCandidate['rank'] must be >= 1.")
+                raise ValueError("RCACandidate['rank'] must be >= 1.")

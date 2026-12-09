@@ -61,7 +61,7 @@ def test_analysis_run_lifecycle_and_validation(client):
         "/api/analysis-runs",
         json={
             "dataset_id": "rcaeval_sample",
-            "detector_name": "baseline",
+            "detector_name": "baseline_zscore",
             "configuration": {"window_size": "1min"},
         },
     )

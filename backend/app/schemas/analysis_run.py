@@ -13,7 +13,9 @@ class AnalysisRunCreate(BaseModel):
     """Request payload to create a new analysis run record."""
 
     dataset_id: str = Field(..., min_length=1, max_length=100)
-    detector_name: str = Field(default="baseline", min_length=1, max_length=100)
+    detector_name: str = Field(
+        default="baseline_zscore", min_length=1, max_length=100
+    )
     configuration: dict[str, Any] = Field(default_factory=dict)
 
 

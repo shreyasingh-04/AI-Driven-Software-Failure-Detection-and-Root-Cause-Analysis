@@ -1,18 +1,32 @@
-"""Contract verification tests using clearly labelled synthetic fixtures.
+"""Contract checks for shared pipeline constants and structural validators.
 
-IMPORTANT: Fixtures in this file are synthetic interface checks ONLY.
+IMPORTANT: Synthetic fixtures in this file are interface checks ONLY.
 They do not represent real telemetry, real model outputs, or experimental results.
 """
 
 import pandas as pd
 import pytest
 
+from pipeline.common import (
+    FEATURE_TABLE_META_COLUMNS,
+    MISSING_INDICATOR_PREFIX,
+    OPTIONAL_LABEL_COLUMNS,
+    SUPPORTED_DETECTORS,
+)
 from pipeline.common.contracts import (
     validate_detection_result,
     validate_preprocessed_bundle,
     validate_raw_bundle,
     validate_rca_result,
 )
+
+
+def test_canonical_constants_defined() -> None:
+    assert FEATURE_TABLE_META_COLUMNS == ("service_id", "window_start", "window_end")
+    assert MISSING_INDICATOR_PREFIX == "missing_"
+    assert "label" in OPTIONAL_LABEL_COLUMNS
+    assert "baseline_zscore" in SUPPORTED_DETECTORS
+    assert "isolation_forest" in SUPPORTED_DETECTORS
 
 
 @pytest.fixture
@@ -38,7 +52,7 @@ def synthetic_raw_bundle():
 
 def test_raw_bundle_contract_accepts_valid_and_rejects_missing_keys(
     synthetic_raw_bundle,
-):
+) -> None:
     validate_raw_bundle(synthetic_raw_bundle)
 
     broken = dict(synthetic_raw_bundle)
@@ -47,7 +61,7 @@ def test_raw_bundle_contract_accepts_valid_and_rejects_missing_keys(
         validate_raw_bundle(broken)
 
 
-def test_preprocessed_bundle_contract(synthetic_raw_bundle):
+def test_preprocessed_bundle_contract(synthetic_raw_bundle) -> None:
     feature_df = synthetic_raw_bundle["tables"]["metrics"].copy()
     preprocessed = {
         "aligned_df": feature_df,
@@ -65,31 +79,41 @@ def test_preprocessed_bundle_contract(synthetic_raw_bundle):
     validate_preprocessed_bundle(preprocessed)
 
 
-def test_detection_and_rca_contracts():
+def test_detection_and_rca_contracts() -> None:
     detection = {
-        "detector_name": "synthetic_contract_stub",
+        "detector_name": "baseline_zscore",
+        "status": "completed",
+        "config_used": {"detector": "baseline_zscore"},
+        "summary": {
+            "total_windows": 2,
+            "anomaly_count": 1,
+            "services_affected": ["svc-a"],
+            "feature_columns_used": ["cpu"],
+            "skipped_missing_rows": 0,
+        },
         "anomalies": [
             {
-                "anomaly_id": "anom-001",
+                "anomaly_id": "anom-0001",
                 "service_id": "svc-a",
-                "start_time": "2026-01-01T00:01:00Z",
-                "end_time": "2026-01-01T00:02:00Z",
-                "anomaly_score": 0.85,
+                "start_time": "2026-01-01T00:01:00+00:00",
+                "end_time": "2026-01-01T00:02:00+00:00",
+                "anomaly_score": 4.2,
                 "is_anomaly": True,
-                "detector_name": "synthetic_contract_stub",
-                "feature_summary": {"cpu_mean": 0.91},
+                "detector_name": "baseline_zscore",
+                "feature_context": {"cpu": 0.91},
+                "missing_features": [],
             }
         ],
-        "scored_df": pd.DataFrame(),
-        "summary": {"anomaly_count": 1},
+        "window_scores": [],
         "evaluation": None,
+        "warnings": [],
     }
     validate_detection_result(detection)
 
     rca = {
         "hypotheses": [
             {
-                "anomaly_id": "anom-001",
+                "anomaly_id": "anom-0001",
                 "ranked_candidates": [
                     {
                         "service_id": "svc-a",
@@ -97,11 +121,9 @@ def test_detection_and_rca_contracts():
                         "score": 0.8,
                         "evidence": ["SYNTHETIC FIXTURE: metric spike observed"],
                         "uncertainty": ["Trace and log signals unavailable"],
-                        "score_breakdown": {"metric_deviation": 0.8},
                     }
                 ],
                 "diagnosis_note": "Ranked hypothesis; not proof of causation.",
-                "topology_available": False,
             }
         ],
         "summary": {"anomalies_analyzed": 1},
@@ -111,7 +133,7 @@ def test_detection_and_rca_contracts():
     bad_rca = {
         "hypotheses": [
             {
-                "anomaly_id": "anom-001",
+                "anomaly_id": "anom-0001",
                 "ranked_candidates": [
                     {
                         "service_id": "svc-a",
@@ -119,11 +141,9 @@ def test_detection_and_rca_contracts():
                         "score": 0.8,
                         "evidence": [],
                         "uncertainty": [],
-                        "score_breakdown": {},
                     }
                 ],
                 "diagnosis_note": "Ranked hypothesis; not proof of causation.",
-                "topology_available": False,
             }
         ],
         "summary": {},

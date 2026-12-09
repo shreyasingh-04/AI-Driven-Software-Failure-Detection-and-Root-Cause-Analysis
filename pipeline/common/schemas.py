@@ -1,6 +1,16 @@
-"""Canonical schemas and typed data structures shared across pipeline modules."""
+"""Canonical telemetry and pipeline bundle schemas shared across modules."""
 
 from typing import Any, Literal, Optional, TypedDict
+
+from pipeline.common.contracts import (
+    AnomalyRCAResult,
+    AnomalyRecord,
+    DetectionEvaluation,
+    DetectionResult,
+    DetectionSummary,
+    RCACandidate,
+    WindowScoreRecord,
+)
 
 SignalType = Literal["metric", "log", "trace"]
 
@@ -36,7 +46,7 @@ class RawDatasetBundle(TypedDict):
     """Return contract for Member 1: load_dataset(dataset_id)."""
 
     dataset_id: str
-    tables: dict[str, Any]  # e.g. {"metrics": DataFrame, "logs": DataFrame, "traces": DataFrame}
+    tables: dict[str, Any]
     metadata: DatasetMetadata
 
 
@@ -54,59 +64,16 @@ class DataQualityReport(TypedDict):
 class PreprocessedTelemetryBundle(TypedDict):
     """Return contract for Member 2: preprocess_telemetry(raw_data, config)."""
 
-    aligned_df: Any  # pandas.DataFrame aligned by timestamp and service_id
-    feature_df: Any  # pandas.DataFrame of per-service/per-window features
+    aligned_df: Any
+    feature_df: Any
     quality_report: DataQualityReport
     metadata: dict[str, Any]
-
-
-class AnomalyEvent(TypedDict):
-    """Single detected anomalous interval or observation."""
-
-    anomaly_id: str
-    service_id: str
-    start_time: str
-    end_time: str
-    anomaly_score: float
-    is_anomaly: bool
-    detector_name: str
-    feature_summary: dict[str, Any]
-
-
-class DetectionResult(TypedDict):
-    """Return contract for Member 3: detect_anomalies(feature_df, config)."""
-
-    detector_name: str
-    anomalies: list[AnomalyEvent]
-    scored_df: Any  # pandas.DataFrame with anomaly scores and labels attached
-    summary: dict[str, Any]
-    evaluation: Optional[dict[str, float]]
-
-
-class RcaCandidate(TypedDict):
-    """Single ranked root-cause hypothesis for an anomaly interval."""
-
-    service_id: str
-    rank: int
-    score: float
-    evidence: list[str]
-    uncertainty: list[str]
-    score_breakdown: dict[str, float]
-
-
-class RcaHypothesis(TypedDict):
-    """Ranked root-cause output for one detected anomaly."""
-
-    anomaly_id: str
-    ranked_candidates: list[RcaCandidate]
-    diagnosis_note: str
-    topology_available: bool
 
 
 class RcaResult(TypedDict):
     """Return contract for Member 4: rank_root_causes(...)."""
 
-    hypotheses: list[RcaHypothesis]
+    hypotheses: list[AnomalyRCAResult]
     summary: dict[str, Any]
 
 
@@ -121,3 +88,22 @@ class PipelineRunSummary(TypedDict):
     anomaly_count: int
     services_affected: int
     error_message: Optional[str]
+
+
+__all__ = [
+    "AnomalyRCAResult",
+    "AnomalyRecord",
+    "CANONICAL_TELEMETRY_COLUMNS",
+    "DataQualityReport",
+    "DatasetMetadata",
+    "DetectionEvaluation",
+    "DetectionResult",
+    "DetectionSummary",
+    "PipelineRunSummary",
+    "PreprocessedTelemetryBundle",
+    "RCACandidate",
+    "RawDatasetBundle",
+    "RcaResult",
+    "SignalType",
+    "WindowScoreRecord",
+]

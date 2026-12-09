@@ -1,34 +1,103 @@
 # API & Module Contracts
 
-> **Status:** Python interface contracts are defined in `pipeline/common/schemas.py` and `pipeline/common/contracts.py`. Exact dataset-specific feature columns will be finalised once Member 1 and Member 2 inspect the `RE2-OB` pilot data.
+> **Status:** Module contracts for Anomaly Detection (Member 3) and Backend Foundation (Member 5) are defined in [`pipeline/common/contracts.py`](../pipeline/common/contracts.py) and [`pipeline/common/schemas.py`](../pipeline/common/schemas.py). Ingestion, preprocessing, and RCA schemas will be finalised once the `RE2-OB` pilot dataset is inspected.
 
 ---
 
 ## 1. Python Module Interfaces (`pipeline/`)
 
-All interfaces and typed dictionaries live in [pipeline/common/schemas.py](../pipeline/common/schemas.py) and [pipeline/common/contracts.py](../pipeline/common/contracts.py).
-
 - **Member 1 — Loader (`pipeline/ingestion/`):**
-  `load_dataset(dataset_id: str) -> RawDatasetBundle`
-  - Returns `dataset_id`, `tables` (mapping available signal names to DataFrames), and `metadata` (`available_signals`, `unavailable_signals`, optional `inject_time`, `ground_truth_service`, `fault_type`, `notes`).
-  - Must not silently invent unavailable signals.
+  ```python
+  def load_dataset(dataset_id: str) -> RawDatasetBundle: ...
+  ```
+  - Must return `dataset_id`, `tables`, and `metadata` without fabricating unavailable signals.
 - **Member 2 — Preprocessor (`pipeline/preprocessing/`, `pipeline/features/`):**
-  `preprocess_telemetry(raw_data: RawDatasetBundle, config: dict) -> PreprocessedTelemetryBundle`
-  - Returns `aligned_df`, `feature_df`, `quality_report` (`missingness`, `parse_errors`, `duplicate_count`, `out_of_order_count`, `unavailable_signals`, `notes`), and `metadata`.
+  ```python
+  def preprocess_telemetry(raw_data: RawDatasetBundle, config: dict) -> PreprocessedTelemetryBundle: ...
+  ```
+  - Must return `aligned_df`, `feature_df`, `quality_report`, and `metadata`.
 - **Member 3 — Anomaly Detector (`pipeline/anomaly_detection/`):**
-  `detect_anomalies(feature_df: pd.DataFrame, config: dict) -> DetectionResult`
-  - Returns `detector_name`, `anomalies` (list of `AnomalyEvent`), `scored_df`, `summary`, and optional `evaluation`.
+  ```python
+  def detect_anomalies(feature_df: pd.DataFrame, config: dict | None = None) -> DetectionResult: ...
+  ```
 - **Member 4 — Root Cause Analysis (`pipeline/rca/`):**
-  `rank_root_causes(anomalies: list[AnomalyEvent], telemetry: Any, topology: Any = None, config: dict | None = None) -> RcaResult`
-  - Returns `hypotheses` (each with `anomaly_id`, `ranked_candidates`, `diagnosis_note`, `topology_available`) and `summary`.
-  - Ranked candidates must include `service_id`, `rank` (`>= 1`), `score`, `evidence`, `uncertainty`, and `score_breakdown`.
+  ```python
+  def rank_root_causes(anomalies, telemetry, topology=None, config=None) -> RcaResult: ...
+  ```
 - **Member 5 — Orchestration (`backend/app/services/pipeline_service.py`):**
-  `run_analysis(dataset_id: str, config: dict) -> PipelineRunSummary`
-  - Executes `load_dataset -> preprocess_telemetry -> detect_anomalies -> rank_root_causes` and persists outputs in SQLite.
+  ```python
+  def run_analysis(dataset_id: str, config: dict) -> PipelineRunSummary: ...
+  ```
 
 ---
 
-## 2. REST API Endpoints (`backend/`)
+## 2. Anomaly Detection Contract (Member 3)
+
+Defined in [`pipeline/common/contracts.py`](../pipeline/common/contracts.py).
+
+### Input: `feature_df` (`pandas.DataFrame`)
+
+One row per `(service_id, window_start, window_end)`.
+
+- **Required metadata columns:**
+  - `service_id` (`str`)
+  - `window_start` (`datetime` / ISO-8601 timestamp string)
+  - `window_end` (`datetime` / ISO-8601 timestamp string; optional if single-timestamp observations are passed, in which case `end_time` equals `start_time`)
+- **Feature columns:** Numeric per-service/per-window metrics or log counts (e.g., `latency_mean`, `request_count`, `error_rate`, `cpu_usage_mean`, `log_error_count`). Unavailable metrics must remain `NaN`/`None` rather than being fabricated as `0`.
+- **Optional missingness columns:** Boolean/integer indicators prefixed with `missing_` (e.g., `missing_logs`).
+- **Optional ground-truth columns (evaluation only):** `label` (or `is_anomaly`, `0`/`1` or `bool`), optional `fault_onset_time`. Never used when fitting unsupervised detectors.
+
+### Input: `config` (`dict`)
+
+| Key | Type | Default | Purpose |
+| :--- | :--- | :--- | :--- |
+| `detector` | `str` | `"baseline_zscore"` | `"baseline_zscore"` or `"isolation_forest"` |
+| `feature_columns` | `list[str] \| None` | `None` (auto-infer numeric features) | Explicit feature columns to score |
+| `train_fraction` | `float \| None` | `0.6` (when splitting chronologically) | Earlier fraction used for baseline/fit; `None` fits on all rows |
+| `split_timestamp` | `str \| None` | `None` | Explicit chronological cutoff timestamp (`window_start < split_timestamp` is train) |
+| `detector_params` | `dict` | `{}` | Detector-specific hyperparameters (`zscore_threshold`, `min_history_windows`, `contamination`, `n_estimators`, `random_state`) |
+| `label_column` | `str \| None` | `"label"` | Ground-truth column name if available |
+
+### Output: `DetectionResult` (`dict`)
+
+```json
+{
+  "detector_name": "baseline_zscore",
+  "status": "completed",
+  "config_used": {},
+  "summary": {
+    "total_windows": 120,
+    "anomaly_count": 4,
+    "services_affected": ["checkoutservice"],
+    "feature_columns_used": ["latency_mean", "error_rate"],
+    "skipped_missing_rows": 0
+  },
+  "anomalies": [
+    {
+      "anomaly_id": "anom-0001",
+      "service_id": "checkoutservice",
+      "start_time": "2025-01-01T00:05:00+00:00",
+      "end_time": "2025-01-01T00:06:00+00:00",
+      "anomaly_score": 4.25,
+      "is_anomaly": true,
+      "detector_name": "baseline_zscore",
+      "feature_context": {"latency_mean": 420.5, "error_rate": 0.12},
+      "missing_features": []
+    }
+  ],
+  "window_scores": [],
+  "evaluation": null,
+  "warnings": []
+}
+```
+
+- `anomalies` contains only windows where `is_anomaly` is `true`, ready for Member 4 (`rank_root_causes`) and Member 5 (`anomalies` SQLite table).
+- `window_scores` preserves every scored window with `split` (`"train"`, `"eval"`, or `"all"`) and `feature_context` for dashboard timeline charts.
+- `evaluation` is `null` unless valid ground-truth labels exist in the evaluation slice; no scores are ever invented.
+
+---
+
+## 3. FastAPI REST Endpoints (`backend/`)
 
 ### Implemented in Backend Foundation
 | Method | Endpoint | Purpose |

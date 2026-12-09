@@ -3,7 +3,7 @@ import { formatTimestamp, statusBadgeClass } from "../utils/formatters";
 
 export function RunHistoryPanel({ datasets, runs, submitting, onCreateRun }) {
   const [datasetId, setDatasetId] = useState("");
-  const [detectorName, setDetectorName] = useState("baseline");
+  const [detectorName, setDetectorName] = useState("baseline_zscore");
   const [windowSize, setWindowSize] = useState("1min");
 
   useEffect(() => {
@@ -52,7 +52,7 @@ export function RunHistoryPanel({ datasets, runs, submitting, onCreateRun }) {
             value={detectorName}
             onChange={(e) => setDetectorName(e.target.value)}
           >
-            <option value="baseline">Statistical Baseline</option>
+            <option value="baseline_zscore">Statistical Baseline (Z-Score)</option>
             <option value="isolation_forest">Isolation Forest</option>
           </select>
         </label>

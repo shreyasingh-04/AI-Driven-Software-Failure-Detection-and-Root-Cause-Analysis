@@ -1,6 +1,6 @@
-# API & Module Contracts (Draft)
+# API & Module Contracts
 
-> **Status:** Draft contracts from the project blueprint. Final field names and types will be frozen jointly by Members 1–5 after inspecting the `RE2-OB` pilot dataset.
+> **Status:** Module contracts for Anomaly Detection (Member 3) and Backend Foundation (Member 5) are defined in [`pipeline/common/contracts.py`](../pipeline/common/contracts.py) and [`pipeline/common/schemas.py`](../pipeline/common/schemas.py). Ingestion, preprocessing, and RCA schemas will be finalised once the `RE2-OB` pilot dataset is inspected.
 
 ---
 
@@ -8,23 +8,25 @@
 
 - **Member 1 — Loader (`pipeline/ingestion/`):**
   ```python
-  def load_dataset(dataset_id: str) -> dict: ...
+  def load_dataset(dataset_id: str) -> RawDatasetBundle: ...
   ```
+  - Must return `dataset_id`, `tables`, and `metadata` without fabricating unavailable signals.
 - **Member 2 — Preprocessor (`pipeline/preprocessing/`, `pipeline/features/`):**
   ```python
-  def preprocess_telemetry(raw_data: dict, config: dict) -> dict: ...
+  def preprocess_telemetry(raw_data: RawDatasetBundle, config: dict) -> PreprocessedTelemetryBundle: ...
   ```
+  - Must return `aligned_df`, `feature_df`, `quality_report`, and `metadata`.
 - **Member 3 — Anomaly Detector (`pipeline/anomaly_detection/`):**
   ```python
-  def detect_anomalies(feature_df: pd.DataFrame, config: dict) -> DetectionResult: ...
+  def detect_anomalies(feature_df: pd.DataFrame, config: dict | None = None) -> DetectionResult: ...
   ```
 - **Member 4 — Root Cause Analysis (`pipeline/rca/`):**
   ```python
-  def rank_root_causes(anomalies, telemetry, topology=None, config=None) -> dict: ...
+  def rank_root_causes(anomalies, telemetry, topology=None, config=None) -> RcaResult: ...
   ```
 - **Member 5 — Orchestration (`backend/app/services/pipeline_service.py`):**
   ```python
-  def run_analysis(dataset_id: str, config: dict) -> dict: ...
+  def run_analysis(dataset_id: str, config: dict) -> PipelineRunSummary: ...
   ```
 
 ---
@@ -95,15 +97,21 @@ One row per `(service_id, window_start, window_end)`.
 
 ---
 
-## 3. Planned FastAPI Endpoints (`backend/`)
+## 3. FastAPI REST Endpoints (`backend/`)
 
+### Implemented in Backend Foundation
 | Method | Endpoint | Purpose |
 | :--- | :--- | :--- |
-| `GET` | `/api/health` | Backend health check |
-| `GET` | `/api/datasets` | List available local datasets |
-| `POST` | `/api/analysis-runs` | Start an analysis run |
-| `GET` | `/api/analysis-runs` | List past analysis runs |
-| `GET` | `/api/analysis-runs/{run_id}` | Get run status and summary |
-| `GET` | `/api/analysis-runs/{run_id}/anomalies` | Get detected anomalies |
-| `GET` | `/api/analysis-runs/{run_id}/rca` | Get ranked RCA hypotheses and uncertainty |
-| `GET` | `/api/analysis-runs/{run_id}/quality` | Get data-quality and missingness report |
+| `GET` | `/api/health` | Backend and SQLite connectivity check |
+| `GET` | `/api/datasets` | List registered local datasets |
+| `POST` | `/api/datasets` | Register a local dataset metadata record |
+| `GET` | `/api/analysis-runs` | List stored analysis runs |
+| `GET` | `/api/analysis-runs/{run_id}` | Get analysis run status and metadata |
+| `POST` | `/api/analysis-runs` | Create a `"pending"` analysis run record |
+
+### Planned for Full Pipeline Integration
+| Method | Endpoint | Purpose |
+| :--- | :--- | :--- |
+| `GET` | `/api/analysis-runs/{run_id}/anomalies` | Detected anomaly windows and feature summaries |
+| `GET` | `/api/analysis-runs/{run_id}/rca` | Ranked RCA hypotheses, evidence, and uncertainty |
+| `GET` | `/api/analysis-runs/{run_id}/quality` | Data-quality and missingness report |

@@ -5,7 +5,7 @@
 ## Candidate Evaluation Summary
 
 - **Selected Primary Target:** **RCAEval** (`RE2-OB` — Online Boutique multi-source suite: metrics, logs, traces, `inject_time.txt`).
-- **Deferred Secondary Candidate:** **AnoMod** (`10.5281/zenodo.18342898`), deferred due to heterogeneous raw formats (API payloads, `gcov`/`JaCoCo` coverage reports) that add unnecessary parsing complexity for the 70% milestone.
+- **Deferred Secondary Candidate:** **AnoMod** (`10.5281/zenodo.18342898`), deferred due to heterogeneous raw formats (API payloads, `gcov`/`JaCoCo` coverage reports) that add unnecessary parsing complexity for the initial implementation.
 
 ---
 

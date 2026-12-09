@@ -16,7 +16,7 @@
   ```
 - **Member 3 — Anomaly Detector (`pipeline/anomaly_detection/`):**
   ```python
-  def detect_anomalies(feature_df, config: dict) -> dict: ...
+  def detect_anomalies(feature_df: pd.DataFrame, config: dict) -> DetectionResult: ...
   ```
 - **Member 4 — Root Cause Analysis (`pipeline/rca/`):**
   ```python
@@ -29,7 +29,73 @@
 
 ---
 
-## 2. Planned FastAPI Endpoints (`backend/`)
+## 2. Anomaly Detection Contract (Member 3)
+
+Defined in [`pipeline/common/contracts.py`](../pipeline/common/contracts.py).
+
+### Input: `feature_df` (`pandas.DataFrame`)
+
+One row per `(service_id, window_start, window_end)`.
+
+- **Required metadata columns:**
+  - `service_id` (`str`)
+  - `window_start` (`datetime` / ISO-8601 timestamp string)
+  - `window_end` (`datetime` / ISO-8601 timestamp string; optional if single-timestamp observations are passed, in which case `end_time` equals `start_time`)
+- **Feature columns:** Numeric per-service/per-window metrics or log counts (e.g., `latency_mean`, `request_count`, `error_rate`, `cpu_usage_mean`, `log_error_count`). Unavailable metrics must remain `NaN`/`None` rather than being fabricated as `0`.
+- **Optional missingness columns:** Boolean/integer indicators prefixed with `missing_` (e.g., `missing_logs`).
+- **Optional ground-truth columns (evaluation only):** `label` (or `is_anomaly`, `0`/`1` or `bool`), optional `fault_onset_time`. Never used when fitting unsupervised detectors.
+
+### Input: `config` (`dict`)
+
+| Key | Type | Default | Purpose |
+| :--- | :--- | :--- | :--- |
+| `detector` | `str` | `"baseline_zscore"` | `"baseline_zscore"` or `"isolation_forest"` |
+| `feature_columns` | `list[str] \| None` | `None` (auto-infer numeric features) | Explicit feature columns to score |
+| `train_fraction` | `float \| None` | `0.6` (when splitting chronologically) | Earlier fraction used for baseline/fit; `None` fits on all rows |
+| `split_timestamp` | `str \| None` | `None` | Explicit chronological cutoff timestamp (`window_start < split_timestamp` is train) |
+| `detector_params` | `dict` | `{}` | Detector-specific hyperparameters (`zscore_threshold`, `min_history_windows`, `contamination`, `n_estimators`, `random_state`) |
+| `label_column` | `str \| None` | `"label"` | Ground-truth column name if available |
+
+### Output: `DetectionResult` (`dict`)
+
+```json
+{
+  "detector_name": "baseline_zscore",
+  "status": "completed",
+  "config_used": {},
+  "summary": {
+    "total_windows": 120,
+    "anomaly_count": 4,
+    "services_affected": ["checkoutservice"],
+    "feature_columns_used": ["latency_mean", "error_rate"],
+    "skipped_missing_rows": 0
+  },
+  "anomalies": [
+    {
+      "anomaly_id": "anom-0001",
+      "service_id": "checkoutservice",
+      "start_time": "2025-01-01T00:05:00+00:00",
+      "end_time": "2025-01-01T00:06:00+00:00",
+      "anomaly_score": 4.25,
+      "is_anomaly": true,
+      "detector_name": "baseline_zscore",
+      "feature_context": {"latency_mean": 420.5, "error_rate": 0.12},
+      "missing_features": []
+    }
+  ],
+  "window_scores": [],
+  "evaluation": null,
+  "warnings": []
+}
+```
+
+- `anomalies` contains only windows where `is_anomaly` is `true`, ready for Member 4 (`rank_root_causes`) and Member 5 (`anomalies` SQLite table).
+- `window_scores` preserves every scored window with `split` (`"train"`, `"eval"`, or `"all"`) and `feature_context` for dashboard timeline charts.
+- `evaluation` is `null` unless valid ground-truth labels exist in the evaluation slice; no scores are ever invented.
+
+---
+
+## 3. Planned FastAPI Endpoints (`backend/`)
 
 | Method | Endpoint | Purpose |
 | :--- | :--- | :--- |

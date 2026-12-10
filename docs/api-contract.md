@@ -99,19 +99,16 @@ One row per `(service_id, window_start, window_end)`.
 
 ## 3. FastAPI REST Endpoints (`backend/`)
 
-### Implemented in Backend Foundation
+### Implemented Endpoints
 | Method | Endpoint | Purpose |
 | :--- | :--- | :--- |
 | `GET` | `/api/health` | Backend and SQLite connectivity check |
-| `GET` | `/api/datasets` | List registered local datasets |
+| `GET` | `/api/datasets` | List registered and locally discovered `data/raw/rcaeval` datasets |
 | `POST` | `/api/datasets` | Register a local dataset metadata record |
 | `GET` | `/api/analysis-runs` | List stored analysis runs |
-| `GET` | `/api/analysis-runs/{run_id}` | Get analysis run status and metadata |
-| `POST` | `/api/analysis-runs` | Create a `"pending"` analysis run record |
-
-### Planned for Full Pipeline Integration
-| Method | Endpoint | Purpose |
-| :--- | :--- | :--- |
-| `GET` | `/api/analysis-runs/{run_id}/anomalies` | Detected anomaly windows and feature summaries |
-| `GET` | `/api/analysis-runs/{run_id}/rca` | Ranked RCA hypotheses, evidence, and uncertainty |
-| `GET` | `/api/analysis-runs/{run_id}/quality` | Data-quality and missingness report |
+| `POST` | `/api/analysis-runs` | Execute the full pipeline (`Member 1 -> 4`) and persist results in SQLite |
+| `GET` | `/api/analysis-runs/{run_id}` | Get analysis run status, configuration, and summary |
+| `GET` | `/api/analysis-runs/{run_id}/anomalies` | Get persisted detected anomaly windows and feature summaries |
+| `GET` | `/api/analysis-runs/{run_id}/rca` | Get persisted ranked RCA hypotheses, evidence, and uncertainty |
+| `GET` | `/api/analysis-runs/{run_id}/quality` | Get persisted data-quality and missingness report |
+| `GET` | `/api/analysis-runs/{run_id}/timeline` | Get per-window anomaly scores and metric context for timeline charts |

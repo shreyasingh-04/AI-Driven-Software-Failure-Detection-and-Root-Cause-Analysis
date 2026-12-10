@@ -381,7 +381,7 @@ Run backend tests from `backend/`:
 pytest
 ```
 
-### 4. Start the Frontend Shell (React + Vite)
+### 4. Start the Frontend Dashboard (React + Vite)
 
 From `frontend/`:
 
@@ -395,23 +395,21 @@ The Vite dev server runs at `http://localhost:5173` and proxies `/api` requests 
 
 ### 5. Prepare Local Dataset Files
 
-Follow [data/README.md](data/README.md) to download or extract the shared dataset files into `data/raw/`.
+Follow [data/README.md](data/README.md) to download or extract the `RE2-OB` pilot cases into `data/raw/rcaeval/RE2-OB/`.
 
 ---
 
 ## Current Development Status
 
-The project is in its design and early implementation stage.
+The core end-to-end prototype is implemented across all five team modules:
 
-Current focus areas:
+- **Ingestion & Validation (`pipeline/ingestion/`):** Loads and validates local `RCAEval` `RE2-OB` cases with ground-truth isolation.
+- **Preprocessing & Features (`pipeline/preprocessing/`, `pipeline/features/`):** Aligns metrics, logs, and traces into UTC time windows, builds feature tables, and generates data-quality reports.
+- **Anomaly Detection (`pipeline/anomaly_detection/`):** Implements `baseline_zscore` and `isolation_forest` with chronological train/eval splitting.
+- **Root Cause Analysis (`pipeline/rca/`):** Ranks candidate services using normalized metric, temporal, log, and optional trace-derived NetworkX topology evidence with explicit uncertainty.
+- **Backend, Persistence & Dashboard (`backend/`, `frontend/`):** FastAPI orchestration (`pipeline_service.py`), SQLite persistence (`datasets`, `analysis_runs`, `anomalies`, `rca_candidates`, `data_quality_reports`, `window_scores`), and interactive React + Vite + Recharts dashboard.
 
-- Repository scaffold, documentation structure, and team branch workflow established.
-- Finalising pilot dataset inspection and documenting its exact schema.
-- Freezing module interfaces and API contracts.
-- Building the FastAPI + SQLite backend foundation and React shell.
-- Developing the ingestion, preprocessing, anomaly detection, and RCA modules.
-
-Experimental results, model performance, and completed features will be documented in [docs/experiments.md](docs/experiments.md) as they are implemented and verified.
+Initial measured pilot runs on the 6 `RE2-OB` cases are recorded in [docs/experiments.md](docs/experiments.md).
 
 ---
 

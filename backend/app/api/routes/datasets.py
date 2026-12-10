@@ -3,6 +3,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.core.config import Settings, get_settings
 from app.db.database import get_db
 from app.schemas.dataset import DatasetCreate, DatasetListResponse, DatasetRead
 from app.services.dataset_service import (
@@ -15,9 +16,14 @@ router = APIRouter(prefix="/datasets", tags=["datasets"])
 
 
 @router.get("", response_model=DatasetListResponse)
-def get_datasets(db: Session = Depends(get_db)) -> DatasetListResponse:
-    """List all registered local datasets."""
-    return DatasetListResponse(datasets=list_datasets(db))
+def get_datasets(
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> DatasetListResponse:
+    """List available registered and locally discovered datasets."""
+    return DatasetListResponse(
+        datasets=list_datasets(db, raw_data_dir=settings.raw_data_dir)
+    )
 
 
 @router.post("", response_model=DatasetRead, status_code=status.HTTP_201_CREATED)

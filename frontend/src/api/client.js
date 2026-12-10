@@ -15,6 +15,11 @@ async function request(path, options = {}) {
     : null;
 
   if (!response.ok) {
+    if (!body && response.status >= 500) {
+      throw new Error(
+        `Backend API is unreachable (HTTP ${response.status}). Ensure FastAPI (uvicorn) is running on port 8000, then click Refresh.`
+      );
+    }
     const detail = body?.detail || `Request failed with status ${response.status}`;
     throw new Error(detail);
   }

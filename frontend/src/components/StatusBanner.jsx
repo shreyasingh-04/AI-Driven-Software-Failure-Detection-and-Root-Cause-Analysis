@@ -2,47 +2,34 @@ import { statusBadgeClass } from "../utils/formatters";
 
 export function StatusBanner({ health, loading, onRefresh }) {
   return (
-    <section className="card" aria-label="Backend connectivity status">
-      <div
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          justifyContent: "space-between",
-          alignItems: "center",
-          gap: "12px",
-        }}
-      >
-        <div>
-          <h2 className="card-title" style={{ marginBottom: "6px" }}>
-            System Connectivity
-          </h2>
-          {loading && !health ? (
-            <span className="muted">Checking FastAPI health endpoint...</span>
-          ) : health ? (
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", alignItems: "center" }}>
-              <span className={statusBadgeClass(health.status)}>
-                API: {health.status}
-              </span>
-              <span className={statusBadgeClass(health.database)}>
-                SQLite: {health.database}
-              </span>
-              <span className="muted">
-                {health.app_name} v{health.version} ({health.environment})
-              </span>
-            </div>
-          ) : (
-            <span className="badge badge-err">Backend unreachable</span>
-          )}
-        </div>
+    <div className="sidebar-status" aria-label="Backend connectivity status">
+      <div className="sidebar-status-header">
+        <span className="sidebar-status-label">System Status</span>
         <button
           type="button"
-          className="secondary"
+          className="btn-icon"
           onClick={onRefresh}
           disabled={loading}
+          title="Refresh system status"
         >
-          {loading ? "Refreshing..." : "Refresh"}
+          {loading ? "..." : "Refresh"}
         </button>
       </div>
-    </section>
+
+      {loading && !health ? (
+        <span className="sidebar-muted">Checking backend...</span>
+      ) : health ? (
+        <div className="sidebar-badges">
+          <span className={statusBadgeClass(health.status)}>
+            API: {health.status}
+          </span>
+          <span className={statusBadgeClass(health.database)}>
+            SQLite: {health.database}
+          </span>
+        </div>
+      ) : (
+        <span className="badge badge-err">Backend unreachable</span>
+      )}
+    </div>
   );
 }

@@ -5,42 +5,113 @@ import {
   fetchAnalysisRuns,
   fetchDatasets,
   fetchHealth,
+  fetchRunAnomalies,
+  fetchRunDetail,
+  fetchRunQuality,
+  fetchRunRca,
+  fetchRunTimeline,
 } from "../api/client";
 
 export function useDashboardData() {
   const [health, setHealth] = useState(null);
   const [datasets, setDatasets] = useState([]);
   const [runs, setRuns] = useState([]);
+  const [selectedRunId, setSelectedRunId] = useState("");
+  const [runDetail, setRunDetail] = useState(null);
+  const [anomalies, setAnomalies] = useState([]);
+  const [rca, setRca] = useState(null);
+  const [quality, setQuality] = useState(null);
+  const [timeline, setTimeline] = useState(null);
+  const [selectedAnomalyId, setSelectedAnomalyId] = useState("");
   const [loading, setLoading] = useState(true);
+  const [loadingRunDetails, setLoadingRunDetails] = useState(false);
+  const [runningAnalysis, setRunningAnalysis] = useState(false);
+  const [submittingDataset, setSubmittingDataset] = useState(false);
   const [error, setError] = useState("");
-  const [submitting, setSubmitting] = useState(false);
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    setError("");
+  const loadRunResults = useCallback(async (runId) => {
+    if (!runId) {
+      setRunDetail(null);
+      setAnomalies([]);
+      setRca(null);
+      setQuality(null);
+      setTimeline(null);
+      setSelectedAnomalyId("");
+      return;
+    }
+
+    setLoadingRunDetails(true);
     try {
-      const [healthRes, datasetsRes, runsRes] = await Promise.all([
-        fetchHealth(),
-        fetchDatasets(),
-        fetchAnalysisRuns(),
+      const [detailRes, anomRes, rcaRes, qualRes, timeRes] = await Promise.all([
+        fetchRunDetail(runId),
+        fetchRunAnomalies(runId),
+        fetchRunRca(runId),
+        fetchRunQuality(runId),
+        fetchRunTimeline(runId),
       ]);
-      setHealth(healthRes);
-      setDatasets(datasetsRes?.datasets || []);
-      setRuns(runsRes?.runs || []);
+      setRunDetail(detailRes);
+      const anomList = anomRes?.anomalies || [];
+      setAnomalies(anomList);
+      setRca(rcaRes);
+      setQuality(qualRes);
+      setTimeline(timeRes);
+      setSelectedAnomalyId(anomList[0]?.anomaly_id || "");
     } catch (err) {
-      setError(err.message || "Unable to reach backend API.");
+      setError(err.message || "Failed to load run details.");
     } finally {
-      setLoading(false);
+      setLoadingRunDetails(false);
     }
   }, []);
 
+  const refresh = useCallback(
+    async (preferredRunId = null) => {
+      setLoading(true);
+      setError("");
+      try {
+        const [healthRes, datasetsRes, runsRes] = await Promise.all([
+          fetchHealth(),
+          fetchDatasets(),
+          fetchAnalysisRuns(),
+        ]);
+        setHealth(healthRes);
+        setDatasets(datasetsRes?.datasets || []);
+        const runList = runsRes?.runs || [];
+        setRuns(runList);
+
+        const targetRunId =
+          preferredRunId ||
+          (selectedRunId && runList.some((r) => r.id === selectedRunId)
+            ? selectedRunId
+            : runList[0]?.id || "");
+
+        setSelectedRunId(targetRunId);
+        await loadRunResults(targetRunId);
+      } catch (err) {
+        setError(err.message || "Unable to reach backend API.");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [loadRunResults, selectedRunId]
+  );
+
   useEffect(() => {
     refresh();
-  }, [refresh]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const selectRun = useCallback(
+    async (runId) => {
+      setSelectedRunId(runId);
+      setError("");
+      await loadRunResults(runId);
+    },
+    [loadRunResults]
+  );
 
   const registerDataset = useCallback(
     async (payload) => {
-      setSubmitting(true);
+      setSubmittingDataset(true);
       setError("");
       try {
         await createDataset(payload);
@@ -50,7 +121,7 @@ export function useDashboardData() {
         setError(err.message || "Failed to register dataset.");
         return false;
       } finally {
-        setSubmitting(false);
+        setSubmittingDataset(false);
       }
     },
     [refresh]
@@ -58,17 +129,18 @@ export function useDashboardData() {
 
   const startAnalysisRun = useCallback(
     async (payload) => {
-      setSubmitting(true);
+      setRunningAnalysis(true);
       setError("");
       try {
-        await createAnalysisRun(payload);
-        await refresh();
+        const created = await createAnalysisRun(payload);
+        await refresh(created.id);
         return true;
       } catch (err) {
-        setError(err.message || "Failed to create analysis run.");
+        setError(err.message || "Analysis run failed.");
+        await refresh();
         return false;
       } finally {
-        setSubmitting(false);
+        setRunningAnalysis(false);
       }
     },
     [refresh]
@@ -78,10 +150,21 @@ export function useDashboardData() {
     health,
     datasets,
     runs,
+    selectedRunId,
+    runDetail,
+    anomalies,
+    rca,
+    quality,
+    timeline,
+    selectedAnomalyId,
+    setSelectedAnomalyId,
     loading,
+    loadingRunDetails,
+    runningAnalysis,
+    submittingDataset,
     error,
-    submitting,
     refresh,
+    selectRun,
     registerDataset,
     startAnalysisRun,
   };

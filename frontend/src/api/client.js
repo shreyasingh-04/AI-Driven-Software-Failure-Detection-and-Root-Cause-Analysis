@@ -48,3 +48,25 @@ export function createAnalysisRun(payload) {
     body: JSON.stringify(payload),
   });
 }
+
+export function fetchRunDetail(runId) {
+  return request(`/api/analysis-runs/${encodeURIComponent(runId)}`);
+}
+
+export function fetchRunAnomalies(runId, serviceId = "") {
+  const query = serviceId ? `?service_id=${encodeURIComponent(serviceId)}` : "";
+  return request(`/api/analysis-runs/${encodeURIComponent(runId)}/anomalies${query}`);
+}
+
+export function fetchRunRca(runId) {
+  return request(`/api/analysis-runs/${encodeURIComponent(runId)}/rca`);
+}
+
+export function fetchRunQuality(runId) {
+  return request(`/api/analysis-runs/${encodeURIComponent(runId)}/quality`);
+}
+
+export function fetchRunTimeline(runId, serviceId = "") {
+  const query = serviceId ? `?service_id=${encodeURIComponent(serviceId)}` : "";
+  return request(`/api/analysis-runs/${encodeURIComponent(runId)}/timeline${query}`);
+}

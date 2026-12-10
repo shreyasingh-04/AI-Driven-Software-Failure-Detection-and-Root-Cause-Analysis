@@ -124,16 +124,16 @@ def test_isolation_forest_detects_anomalies_without_future_leakage() -> None:
 
 
 def test_missing_values_are_not_silently_zeroed_and_all_nan_rows_are_skipped() -> None:
-    df = _make_synthetic_telemetry(n_windows=15, anomaly_indices={12})
-    # Partial missingness on anomalous row 12 for checkoutservice
+    df = _make_synthetic_telemetry(n_windows=25, anomaly_indices={22})
+    # Partial missingness on anomalous row 22 for checkoutservice
     mask_partial = (df["service_id"] == "checkoutservice") & (
-        df["window_start"] == pd.Timestamp("2025-01-01T00:12:00Z")
+        df["window_start"] == datetime(2025, 1, 1, 0, 22, tzinfo=timezone.utc)
     )
     df.loc[mask_partial, "cpu_usage_mean"] = np.nan
 
-    # Full missingness on normal row 13 for frontend
+    # Full missingness on normal row 23 for frontend
     mask_full = (df["service_id"] == "frontend") & (
-        df["window_start"] == pd.Timestamp("2025-01-01T00:13:00Z")
+        df["window_start"] == datetime(2025, 1, 1, 0, 23, tzinfo=timezone.utc)
     )
     df.loc[mask_full, ["latency_mean", "error_rate", "cpu_usage_mean"]] = np.nan
 
@@ -150,22 +150,22 @@ def test_missing_values_are_not_silently_zeroed_and_all_nan_rows_are_skipped() -
         assert any("could not be scored" in w for w in res["warnings"])
 
         # Partial NaN preserved as None and listed in missing_features
-        anom_12 = [
+        anom_22 = [
             a
             for a in res["anomalies"]
             if a["service_id"] == "checkoutservice"
-            and a["start_time"] == "2025-01-01T00:12:00+00:00"
+            and a["start_time"] == "2025-01-01T00:22:00+00:00"
         ]
-        assert len(anom_12) == 1
-        assert anom_12[0]["feature_context"]["cpu_usage_mean"] is None
-        assert anom_12[0]["missing_features"] == ["cpu_usage_mean"]
+        assert len(anom_22) == 1
+        assert anom_22[0]["feature_context"]["cpu_usage_mean"] is None
+        assert anom_22[0]["missing_features"] == ["cpu_usage_mean"]
 
         # Full-NaN row must not be marked anomalous
         full_nan_ws = [
             w
             for w in res["window_scores"]
             if w["service_id"] == "frontend"
-            and w["start_time"] == "2025-01-01T00:13:00+00:00"
+            and w["start_time"] == "2025-01-01T00:23:00+00:00"
         ]
         assert len(full_nan_ws) == 1
         assert full_nan_ws[0]["is_anomaly"] is False
@@ -253,3 +253,108 @@ def test_empty_dataframe_and_error_validation() -> None:
     )
     with pytest.raises(ValueError, match="No numeric feature columns"):
         detect_anomalies(bad_df)
+
+
+def test_baseline_relative_std_floor_prevents_low_jitter_false_positives() -> None:
+    base = datetime(2025, 1, 1, 0, 0, tzinfo=timezone.utc)
+    rng = np.random.default_rng(9)
+    rows = []
+    for i in range(14):
+        # Train (0..8): ~43.7M bytes with tiny 2KB jitter.
+        # Eval normal (9..11): +0.3% memory jitter (~43.83M) -> should NOT trigger.
+        # Eval leak (12..13): +25% memory spike (~54.6M) -> SHOULD trigger.
+        if i in {12, 13}:
+            mem = 54_600_000.0
+        elif i in {9, 10, 11}:
+            mem = 43_830_000.0
+        else:
+            mem = float(43_690_000.0 + rng.uniform(-2000.0, 2000.0))
+        rows.append(
+            {
+                "service_id": "emailservice",
+                "window_start": base + timedelta(minutes=i),
+                "metric_mem_mean": mem,
+            }
+        )
+
+    res = detect_anomalies(
+        pd.DataFrame(rows),
+        config={"detector": "baseline_zscore", "train_fraction": 0.6},
+    )
+    flagged_times = [a["start_time"] for a in res["anomalies"]]
+    assert flagged_times == [
+        "2025-01-01T00:12:00+00:00",
+        "2025-01-01T00:13:00+00:00",
+    ]
+
+
+def test_isolation_forest_per_service_scaling_detects_low_latency_service_spike() -> None:
+    base = datetime(2025, 1, 1, 0, 0, tzinfo=timezone.utc)
+    rng = np.random.default_rng(21)
+    rows = []
+    for i in range(25):
+        start = base + timedelta(minutes=i)
+        # checkoutservice has normal latency ~800ms
+        rows.append(
+            {
+                "service_id": "checkoutservice",
+                "window_start": start,
+                "metric_latency_90_mean": float(0.80 + rng.uniform(-0.04, 0.04)),
+                "metric_cpu_mean": float(0.50 + rng.uniform(-0.03, 0.03)),
+            }
+        )
+        # emailservice has normal latency ~4.6ms, spiking to 210ms at windows 22..24
+        is_fault = i >= 22
+        rows.append(
+            {
+                "service_id": "emailservice",
+                "window_start": start,
+                "metric_latency_90_mean": 0.21 if is_fault else float(0.0046 + rng.uniform(-0.0002, 0.0002)),
+                "metric_cpu_mean": float(0.28 + rng.uniform(-0.01, 0.01)),
+            }
+        )
+
+    res_per_svc = detect_anomalies(
+        pd.DataFrame(rows),
+        config={
+            "detector": "isolation_forest",
+            "train_fraction": 0.6,
+            "detector_params": {"contamination": 0.05, "random_state": 42, "per_service_scaling": True},
+        },
+    )
+    fault_starts = {
+        "2025-01-01T00:22:00+00:00",
+        "2025-01-01T00:23:00+00:00",
+        "2025-01-01T00:24:00+00:00",
+    }
+    email_fault_scores = [
+        w["anomaly_score"]
+        for w in res_per_svc["window_scores"]
+        if w["service_id"] == "emailservice" and w["start_time"] in fault_starts
+    ]
+    email_normal_scores = [
+        w["anomaly_score"]
+        for w in res_per_svc["window_scores"]
+        if w["service_id"] == "emailservice" and w["start_time"] not in fault_starts
+    ]
+    email_anoms = {
+        a["start_time"] for a in res_per_svc["anomalies"] if a["service_id"] == "emailservice"
+    }
+    assert len(email_anoms & fault_starts) >= 1
+    assert np.mean(email_fault_scores) > np.mean(email_normal_scores)
+
+    # Per-service scaling isolates emailservice's 45x latency spike more strongly than global scaling
+    res_global = detect_anomalies(
+        pd.DataFrame(rows),
+        config={
+            "detector": "isolation_forest",
+            "train_fraction": 0.6,
+            "detector_params": {"contamination": 0.05, "random_state": 42, "per_service_scaling": False},
+        },
+    )
+    global_fault_scores = [
+        w["anomaly_score"]
+        for w in res_global["window_scores"]
+        if w["service_id"] == "emailservice" and w["start_time"] in fault_starts
+    ]
+    assert np.mean(email_fault_scores) > np.mean(global_fault_scores)

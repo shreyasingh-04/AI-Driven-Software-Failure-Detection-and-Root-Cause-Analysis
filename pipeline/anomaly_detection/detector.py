@@ -77,6 +77,7 @@ def detect_anomalies(
             feature_columns=prepared.feature_columns,
             splits=splits,
             detector_params=detector_params,
+            service_col=prepared.service_col,
         )
 
     warnings.extend(scored.warnings)

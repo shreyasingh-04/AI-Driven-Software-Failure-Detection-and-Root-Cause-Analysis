@@ -24,6 +24,7 @@ class BaselineScoreOutput:
 def _compute_feature_stats(
     values: pd.Series,
     min_std: float,
+    min_rel_std: float = 0.02,
 ) -> tuple[float, float, bool] | None:
     """Compute (mean, scale, is_constant) from non-missing numeric observations."""
     clean = values.dropna().to_numpy(dtype=float)
@@ -31,12 +32,14 @@ def _compute_feature_stats(
         return None
     mean = float(np.mean(clean))
     std = float(np.std(clean, ddof=1)) if clean.size >= 2 else 0.0
+    rel_floor = abs(mean) * min_rel_std
     if std <= min_std:
         # Fallback scale prevents division by zero on constant baselines while
         # still flagging genuine step changes (e.g., error_count jumping from 0 -> 5).
-        fallback_scale = max(abs(mean) * 0.05, 1.0)
+        fallback_scale = max(rel_floor, 1.0)
         return mean, fallback_scale, True
-    return mean, std, False
+    effective_scale = max(std, rel_floor)
+    return mean, effective_scale, False
 
 
 def run_baseline_zscore(
@@ -73,6 +76,7 @@ def run_baseline_zscore(
     min_history = int(detector_params.get("min_history_windows", 3))
     aggregation = str(detector_params.get("aggregation", "max")).lower()
     min_std = float(detector_params.get("min_std", 1e-6))
+    min_rel_std = float(detector_params.get("min_relative_std", 0.02))
 
     if threshold <= 0:
         raise ValueError("zscore_threshold must be positive.")
@@ -88,7 +92,7 @@ def run_baseline_zscore(
     constant_features: set[str] = set()
 
     for col in feature_columns:
-        stats = _compute_feature_stats(train_df[col], min_std=min_std)
+        stats = _compute_feature_stats(train_df[col], min_std=min_std, min_rel_std=min_rel_std)
         if stats is None:
             warnings.append(
                 f"Feature '{col}' has no non-missing values in the training slice and was skipped."
@@ -115,17 +119,19 @@ def run_baseline_zscore(
     for service_id, svc_train in train_df.groupby(service_col, sort=False):
         svc_key = str(service_id)
         service_stats[svc_key] = {}
+        svc_all = df.loc[df[service_col].astype(str) == svc_key]
         for col in usable_features:
             non_null_count = int(svc_train[col].notna().sum())
             if non_null_count >= min_history:
-                stats = _compute_feature_stats(svc_train[col], min_std=min_std)
+                stats = _compute_feature_stats(svc_train[col], min_std=min_std, min_rel_std=min_rel_std)
                 if stats is not None:
                     service_stats[svc_key][col] = stats
                     if stats[2]:
                         constant_features.add(col)
                     continue
             service_stats[svc_key][col] = global_stats[col]
-            services_using_global.add(svc_key)
+            if svc_all[col].notna().any():
+                services_using_global.add(svc_key)
 
     if constant_features:
         warnings.append(

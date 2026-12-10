@@ -42,3 +42,32 @@
 3. **Missingness Imputation:** `isolation_forest` applied training-split median imputation for partial missing feature cells while flagging original `NaN` values in `feature_context`.
 4. **Trace Coverage Gap:** As documented in [docs/dataset-notes.md](dataset-notes.md), `traces.parquet` covers 7 services in `RE2-OB`, yielding `9` directed dependency edges; services absent from trace spans (`cartservice`, `adservice`, `shippingservice`, `redis`, `frontend-external`) receive no graph edges.
 5. **Next Experimental Steps:** Evaluate `30s` windows, case-level RCA candidate aggregation across anomaly windows, and the remaining `RE2-OB` cases beyond the 6-case pilot.
+
+---
+
+## Member 3 Isolated Detector Evaluation (`min_relative_std=0.02`, `per_service_scaling=True`)
+
+After the initial end-to-end runs above, two real-telemetry edge cases were addressed in `pipeline/anomaly_detection/`:
+- Added `min_relative_std=0.02` in `baseline_zscore` so high-magnitude, low-jitter metrics (such as memory in bytes at `~43.7M` with `~2.1 KB` training std) do not trigger extreme `z > 60` false positives on normal `0.3%` fluctuations.
+- Added `per_service_scaling=True` (fitted strictly on training rows) in `isolation_forest` so low-latency services (e.g., `emailservice` baseline p90 `~4.6 ms`) are not masked by high-latency services (e.g., `checkoutservice` baseline p90 `~800 ms`).
+
+### Setup (`split_timestamp = inject_time - 180s`, `window_seconds = 60`)
+
+- **Evaluation Slice:** `180` `(service, window)` rows per case (`24` pre-injection normal rows across `2` timestamps + `156` post-injection rows across `13` timestamps, `13` of which belong to `root_cause_service`).
+- **Caveat:** Using `(root_cause_service, window_end > inject_time)` as a proxy target treats legitimate cascading symptom detections on downstream/upstream services as false positives, so precision below is conservative.
+
+| Case ID | Detector | Total Anoms | Pre-Eval Row FP | Post-Eval Window TP | `rc_service` Hits | `rc_service` Precision | `rc_service` Recall | `rc_service` F1 | Delay (s) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `re2ob_checkoutservice_cpu_1` | `baseline_zscore` | 41 | 2 / 24 | 13 / 13 | 13 / 13 | 0.32 | 1.00 | 0.48 | 0.0 |
+| `re2ob_checkoutservice_cpu_1` | `isolation_forest` | 35 | 1 / 24 | 13 / 13 | 13 / 13 | 0.45 | 1.00 | 0.62 | 0.0 |
+| `re2ob_checkoutservice_disk_1` | `baseline_zscore` | 41 | 3 / 24 | 13 / 13 | 13 / 13 | 0.32 | 1.00 | 0.48 | 0.0 |
+| `re2ob_checkoutservice_disk_1` | `isolation_forest` | 34 | 0 / 24 | 13 / 13 | 13 / 13 | 0.46 | 1.00 | 0.63 | 0.0 |
+| `re2ob_currencyservice_mem_1` | `baseline_zscore` | 120 | 1 / 24 | 13 / 13 | 13 / 13 | 0.11 | 1.00 | 0.20 | 0.0 |
+| `re2ob_currencyservice_mem_1` | `isolation_forest` | 88 | 0 / 24 | 13 / 13 | 13 / 13 | 0.16 | 1.00 | 0.27 | 0.0 |
+| `re2ob_emailservice_delay_1` | `baseline_zscore` | 48 | 0 / 24 | 13 / 13 | 13 / 13 | 0.27 | 1.00 | 0.43 | 0.0 |
+| `re2ob_emailservice_delay_1` | `isolation_forest` | 43 | 1 / 24 | 13 / 13 | 9 / 13 | 0.24 | 0.69 | 0.36 | 0.0 |
+| `re2ob_productcatalogservice_loss_1` | `baseline_zscore` | 159 | 7 / 24 | 13 / 13 | 13 / 13 | 0.08 | 1.00 | 0.15 | 0.0 |
+| `re2ob_productcatalogservice_loss_1` | `isolation_forest` | 133 | 3 / 24 | 13 / 13 | 13 / 13 | 0.10 | 1.00 | 0.19 | 0.0 |
+| `re2ob_recommendationservice_socket_1` | `baseline_zscore` | 89 | 4 / 24 | 13 / 13 | 13 / 13 | 0.15 | 1.00 | 0.25 | 0.0 |
+| `re2ob_recommendationservice_socket_1` | `isolation_forest` | 64 | 0 / 24 | 13 / 13 | 13 / 13 | 0.22 | 1.00 | 0.37 | 0.0 |
+

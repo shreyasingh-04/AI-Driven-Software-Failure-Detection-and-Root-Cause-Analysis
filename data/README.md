@@ -1,34 +1,45 @@
 # Data Directory & Sharing Guide
 
-> **Important:** Raw and processed telemetry files inside `data/raw/` and `data/processed/` are **git-ignored**. Never commit large dataset archives to GitHub.
+> **Important:** Raw and processed telemetry files inside `data/raw/` and `data/processed/` are **git-ignored**. Never commit large dataset archives or raw/processed telemetry files to GitHub.
 
 ---
 
 ## Primary Dataset Target: RCAEval (`RE2-OB` Pilot Subset)
 
-- **Source:** [phamquiluan/RCAEval](https://github.com/phamquiluan/RCAEval) (MIT License)
-- **Hugging Face Parquet Mirror:** `phamquiluan/RCAEval`
-- **Target First Subset:** `RE2-OB` (Online Boutique microservice system — includes metrics, logs, traces, and `inject_time.txt`)
-- **Initial Pilot Goal:** Download **3–6 failure cases** across distinct fault types (e.g., CPU, memory, network delay/loss, socket) before scaling to the full 90-case `RE2-OB` suite.
+- **Official Source:** [phamquiluan/RCAEval (GitHub)](https://github.com/phamquiluan/RCAEval) (MIT License)
+- **Hugging Face Parquet Mirror:** [`phamquiluan/RCAEval`](https://huggingface.co/datasets/phamquiluan/RCAEval)
+- **Target Suite:** `RE2-OB` (Online Boutique microservice system — 90 cases total; includes `metrics.parquet`, `logs.parquet`, `traces.parquet`, and `inject_time.txt`)
+- **Verified Pilot Subset (6 Cases, ~57 MB total):** Covers all 6 fault types (`cpu`, `disk`, `mem`, `delay`, `loss`, `socket`) and all 5 root-cause services:
+  1. `re2ob_checkoutservice_cpu_1` (`checkoutservice` / `cpu`)
+  2. `re2ob_checkoutservice_disk_1` (`checkoutservice` / `disk`)
+  3. `re2ob_currencyservice_mem_1` (`currencyservice` / `mem`)
+  4. `re2ob_emailservice_delay_1` (`emailservice` / `delay`)
+  5. `re2ob_productcatalogservice_loss_1` (`productcatalogservice` / `loss`)
+  6. `re2ob_recommendationservice_socket_1` (`recommendationservice` / `socket`)
 
-*(Secondary candidate `AnoMod` is deferred until the first end-to-end milestone works on RCAEval.)*
+*(Secondary candidate `AnoMod` remains deferred until the first end-to-end milestone works on RCAEval.)*
 
 ---
 
 ## Expected Local Directory Layout
 
-All teammates should keep raw data in the same relative path so Member 1's loader works identically on every machine:
+All five teammates must keep raw data in the same relative path so Member 1's loader (`load_dataset("RE2-OB")`) works identically on every machine:
 
 ```text
 data/
 ├── raw/
 │   └── rcaeval/
 │       └── RE2-OB/
-│           └── <case_id>/
-│               ├── metrics.parquet (or metrics.csv)
-│               ├── logs.parquet (or logs.csv)
-│               ├── traces.parquet (or traces.csv)
-│               └── inject_time.txt
+│           ├── re2ob_checkoutservice_cpu_1/
+│           │   ├── inject_time.txt
+│           │   ├── logs.parquet
+│           │   ├── metrics.parquet
+│           │   └── traces.parquet
+│           ├── re2ob_checkoutservice_disk_1/
+│           ├── re2ob_currencyservice_mem_1/
+│           ├── re2ob_emailservice_delay_1/
+│           ├── re2ob_productcatalogservice_loss_1/
+│           └── re2ob_recommendationservice_socket_1/
 ├── processed/
 │   └── <run_or_dataset_id>/
 └── README.md
@@ -36,14 +47,85 @@ data/
 
 ---
 
-## How the Team Shares the Dataset (Choose One)
+## Required Dependencies
 
-### Option A — Selective Download (Recommended)
-Once Member 1 confirms the exact Hugging Face file patterns for the `RE2-OB` pilot cases, every teammate can pull only those cases via `huggingface_hub` into `data/raw/rcaeval/` without downloading the full ~3.4 GB Parquet repo or ~38 GB raw archive.
+1. Activate the project virtual environment and install project dependencies from `backend/requirements.txt` (includes `pandas`, `numpy`, `pyarrow`, `pytest`):
+   ```powershell
+   pip install -r backend\requirements.txt
+   ```
+2. For Option A (selective download from Hugging Face), also install `huggingface_hub`:
+   ```powershell
+   pip install huggingface_hub
+   ```
 
-### Option B — Shared Zip Archive (One Person Downloads)
-1. Member 1 downloads the `RE2-OB` pilot cases (or full `RE2-OB` subset) into `data/raw/rcaeval/RE2-OB/`.
-2. Member 1 zips the `rcaeval/` folder and shares it via Google Drive / OneDrive.
-3. Other teammates extract the zip into `data/raw/` so the path becomes `data/raw/rcaeval/RE2-OB/<case_id>/`.
+---
 
-*(Exact pilot case IDs, column names, and schema mappings will be documented by Member 1 & Member 2 in `docs/dataset-notes.md` once inspected.)*
+## How the Team Downloads or Shares the Pilot Dataset
+
+### Option A — Selective Download from Hugging Face (Recommended)
+
+Run this Python snippet from the repository root to download only the 6 verified pilot cases (~57 MB, instead of the full multi-GB dataset):
+
+```python
+import shutil
+from pathlib import Path
+from huggingface_hub import snapshot_download
+
+pilot_cases = [
+    "re2ob_checkoutservice_cpu_1",
+    "re2ob_checkoutservice_disk_1",
+    "re2ob_currencyservice_mem_1",
+    "re2ob_emailservice_delay_1",
+    "re2ob_productcatalogservice_loss_1",
+    "re2ob_recommendationservice_socket_1",
+]
+
+target_dir = Path("data/raw/rcaeval/RE2-OB")
+target_dir.mkdir(parents=True, exist_ok=True)
+
+snapshot_download(
+    repo_id="phamquiluan/RCAEval",
+    repo_type="dataset",
+    allow_patterns=[f"{case_id}/*" for case_id in pilot_cases],
+    local_dir=str(target_dir),
+)
+
+# Optional cleanup of Hugging Face local metadata cache inside target_dir
+cache_dir = target_dir / ".cache"
+if cache_dir.exists():
+    shutil.rmtree(cache_dir)
+```
+
+### Option B — Shared Zip Archive (Offline Team Sharing)
+
+1. Member 1 zips `data/raw/rcaeval/` and shares the archive with teammates via Google Drive / OneDrive.
+2. Teammates extract the archive into `data/raw/` so the final path is `data/raw/rcaeval/RE2-OB/<case_id>/`.
+
+---
+
+## Verification Instructions
+
+After placing the pilot dataset on your machine, verify ingestion and schema validation from the repository root:
+
+```powershell
+python -m pipeline.ingestion RE2-OB
+```
+
+Expected verification output:
+- `"is_valid": true`
+- `"case_count": 6` and `"valid_case_count": 6`
+- `"error_count": 0`
+- All 6 pilot case IDs listed under `"case_ids"`
+
+Also confirm Git ignores all raw files:
+
+```powershell
+git status
+```
+
+No files inside `data/raw/rcaeval/` should appear as untracked or modified.
+
+For detailed schema findings and data-quality observations, see:
+- [docs/dataset-notes.md](../docs/dataset-notes.md)
+- [docs/data-dictionary.md](../docs/data-dictionary.md)
+- [docs/data-quality-report.md](../docs/data-quality-report.md)

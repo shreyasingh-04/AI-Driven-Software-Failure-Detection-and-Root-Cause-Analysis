@@ -24,12 +24,37 @@ engine = build_engine()
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
+def _ensure_sqlite_migrations(target_engine: Engine) -> None:
+    """Add newly introduced columns to existing local SQLite prototype tables."""
+    if not str(target_engine.url).startswith("sqlite"):
+        return
+
+    expected_columns = {
+        "analysis_runs": {
+            "case_id": "VARCHAR(255)",
+            "summary_json": "TEXT",
+        }
+    }
+    with target_engine.begin() as conn:
+        for table_name, columns in expected_columns.items():
+            rows = conn.execute(text(f"PRAGMA table_info({table_name})")).fetchall()
+            existing = {row[1] for row in rows}
+            for col_name, col_type in columns.items():
+                if col_name not in existing:
+                    conn.execute(
+                        text(
+                            f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_type}"
+                        )
+                    )
+
+
 def init_db(target_engine: Engine | None = None) -> None:
     """Create database tables for registered ORM models."""
-    # Import models so metadata is populated before create_all runs.
     from app.db import models  # noqa: F401
 
-    Base.metadata.create_all(bind=target_engine or engine)
+    resolved_engine = target_engine or engine
+    Base.metadata.create_all(bind=resolved_engine)
+    _ensure_sqlite_migrations(resolved_engine)
 
 
 def get_db() -> Generator[Session, None, None]:

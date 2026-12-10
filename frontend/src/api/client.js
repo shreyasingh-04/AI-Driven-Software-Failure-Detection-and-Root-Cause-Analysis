@@ -15,6 +15,11 @@ async function request(path, options = {}) {
     : null;
 
   if (!response.ok) {
+    if (!body && response.status >= 500) {
+      throw new Error(
+        `Backend API is unreachable (HTTP ${response.status}). Ensure FastAPI (uvicorn) is running on port 8000, then click Refresh.`
+      );
+    }
     const detail = body?.detail || `Request failed with status ${response.status}`;
     throw new Error(detail);
   }
@@ -47,4 +52,26 @@ export function createAnalysisRun(payload) {
     method: "POST",
     body: JSON.stringify(payload),
   });
+}
+
+export function fetchRunDetail(runId) {
+  return request(`/api/analysis-runs/${encodeURIComponent(runId)}`);
+}
+
+export function fetchRunAnomalies(runId, serviceId = "") {
+  const query = serviceId ? `?service_id=${encodeURIComponent(serviceId)}` : "";
+  return request(`/api/analysis-runs/${encodeURIComponent(runId)}/anomalies${query}`);
+}
+
+export function fetchRunRca(runId) {
+  return request(`/api/analysis-runs/${encodeURIComponent(runId)}/rca`);
+}
+
+export function fetchRunQuality(runId) {
+  return request(`/api/analysis-runs/${encodeURIComponent(runId)}/quality`);
+}
+
+export function fetchRunTimeline(runId, serviceId = "") {
+  const query = serviceId ? `?service_id=${encodeURIComponent(serviceId)}` : "";
+  return request(`/api/analysis-runs/${encodeURIComponent(runId)}/timeline${query}`);
 }

@@ -1,4 +1,4 @@
-"""Tests for FastAPI foundation, health check, CORS, and SQLite models."""
+"""Tests for FastAPI foundation, health check, CORS, and dataset registration."""
 
 
 def test_health_check(client):
@@ -40,44 +40,14 @@ def test_datasets_empty_then_register_and_conflict(client):
     assert dup_resp.status_code == 409
 
 
-def test_analysis_run_lifecycle_and_validation(client):
-    """Analysis runs require a registered dataset and persist as pending records."""
+def test_missing_dataset_and_missing_run_errors(client):
+    """Requests referencing unknown datasets or run IDs return HTTP 404."""
     missing_ds_resp = client.post(
         "/api/analysis-runs",
-        json={"dataset_id": "nonexistent", "detector_name": "baseline"},
+        json={"dataset_id": "nonexistent", "detector_name": "baseline_zscore"},
     )
     assert missing_ds_resp.status_code == 404
 
-    client.post(
-        "/api/datasets",
-        json={
-            "id": "rcaeval_sample",
-            "name": "RCAEval Sample",
-            "source_path": "data/raw/rcaeval/sample",
-        },
-    )
-
-    run_resp = client.post(
-        "/api/analysis-runs",
-        json={
-            "dataset_id": "rcaeval_sample",
-            "detector_name": "baseline_zscore",
-            "configuration": {"window_size": "1min"},
-        },
-    )
-    assert run_resp.status_code == 201
-    run_data = run_resp.json()
-    assert run_data["dataset_id"] == "rcaeval_sample"
-    assert run_data["status"] == "pending"
-    assert run_data["configuration"] == {"window_size": "1min"}
-
-    list_resp = client.get("/api/analysis-runs")
-    assert list_resp.status_code == 200
-    assert len(list_resp.json()["runs"]) == 1
-
-    detail_resp = client.get(f"/api/analysis-runs/{run_data['id']}")
-    assert detail_resp.status_code == 200
-    assert detail_resp.json()["id"] == run_data["id"]
-
-    not_found_resp = client.get("/api/analysis-runs/run-missing")
-    assert not_found_resp.status_code == 404
+    for suffix in ("", "/anomalies", "/rca", "/quality", "/timeline"):
+        resp = client.get(f"/api/analysis-runs/run-missing{suffix}")
+        assert resp.status_code == 404

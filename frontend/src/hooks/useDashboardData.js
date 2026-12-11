@@ -82,7 +82,7 @@ export function useDashboardData() {
           preferredRunId ||
           (selectedRunId && runList.some((r) => r.id === selectedRunId)
             ? selectedRunId
-            : runList[0]?.id || "");
+            : "");
 
         setSelectedRunId(targetRunId);
         await loadRunResults(targetRunId);

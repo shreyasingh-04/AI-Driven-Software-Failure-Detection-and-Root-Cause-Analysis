@@ -1,17 +1,16 @@
 import { useState } from "react";
-import { AnomalyTimelinePanel } from "../components/AnomalyTimelinePanel";
-import { DataQualityPanel } from "../components/DataQualityPanel";
-import { DatasetPanel } from "../components/DatasetPanel";
-import { OverviewCards } from "../components/OverviewCards";
-import { RcaWorkspacePanel } from "../components/RcaWorkspacePanel";
-import { RunControlsPanel } from "../components/RunControlsPanel";
-import { RunHistoryPanel } from "../components/RunHistoryPanel";
-import { StatusBanner } from "../components/StatusBanner";
+import { ChartsAndAlerts } from "../components/ChartsAndAlerts";
+import { DataHealth } from "../components/DataHealth";
+import { Datasets } from "../components/Datasets";
+import { PastRuns } from "../components/PastRuns";
+import { RootCauseView } from "../components/RootCauseView";
+import { RunBar } from "../components/RunBar";
+import { ServerStatus } from "../components/ServerStatus";
+import { SummaryView } from "../components/SummaryView";
 import { useDashboardData } from "../hooks/useDashboardData";
-import { statusBadgeClass } from "../utils/formatters";
 
 export function DashboardPage() {
-  const [activeTab, setActiveTab] = useState("overview");
+  const [tab, setTab] = useState("home");
 
   const {
     health,
@@ -36,103 +35,61 @@ export function DashboardPage() {
     startAnalysisRun,
   } = useDashboardData();
 
-  const hasCompletedRun = Boolean(runDetail && runDetail.status === "completed");
-  const qualityIssueCount =
-    (quality?.unavailable_signals?.length || 0) + (quality?.parse_errors || 0);
+  const isCompleted = Boolean(runDetail && runDetail.status === "completed");
 
-  const navItems = [
-    { id: "overview", label: "Overview", badge: null },
-    {
-      id: "timeline",
-      label: "Timeline & Anomalies",
-      badge: hasCompletedRun ? anomalies.length : null,
-    },
-    {
-      id: "rca",
-      label: "Root Cause Analysis",
-      badge: hasCompletedRun ? rca?.hypotheses?.length ?? 0 : null,
-    },
-    {
-      id: "quality",
-      label: "Data Quality",
-      badge: hasCompletedRun && qualityIssueCount > 0 ? qualityIssueCount : null,
-    },
-    { id: "history", label: "Analysis History", badge: runs.length || null },
-    { id: "datasets", label: "Datasets", badge: datasets.length || null },
+  const tabs = [
+    { id: "home", label: "Home", count: null },
+    { id: "charts", label: "Charts & Alerts", count: isCompleted ? anomalies.length : null },
+    { id: "root-cause", label: "Root Cause", count: isCompleted ? rca?.hypotheses?.length ?? 0 : null },
+    { id: "history", label: "History & Data", count: runs.length || null },
   ];
 
-  async function handleRunAnalysis(payload) {
+  async function handleRun(payload) {
     const ok = await startAnalysisRun(payload);
     if (ok) {
-      setActiveTab("overview");
+      setTab("home");
     }
   }
 
-  function handleInspectAnomaly(anomalyId) {
+  function handleCheckCause(anomalyId) {
     setSelectedAnomalyId(anomalyId);
-    setActiveTab("rca");
+    setTab("root-cause");
   }
 
-  async function handleOpenRunFromHistory(runId) {
+  async function handleOpenRun(runId) {
     await selectRun(runId);
-    setActiveTab("overview");
+    setTab("home");
   }
 
-  function renderMainSection() {
-    if (activeTab === "datasets") {
-      return (
-        <DatasetPanel
-          datasets={datasets}
-          submitting={submittingDataset}
-          onRegister={registerDataset}
-        />
-      );
-    }
-
-    if (activeTab === "history") {
-      return (
-        <RunHistoryPanel
-          runs={runs}
-          selectedRunId={selectedRunId}
-          onSelectRun={handleOpenRunFromHistory}
-        />
-      );
-    }
-
-    if (activeTab === "timeline") {
-      if (!hasCompletedRun) {
+  function renderContent() {
+    if (tab === "charts") {
+      if (!isCompleted) {
         return (
-          <OverviewCards
-            runDetail={runDetail}
-            quality={quality}
-            rca={rca}
-            onNavigate={setActiveTab}
-          />
+          <p className="muted" style={{ margin: 0 }}>
+            Click <strong>Run Analysis</strong> above to view charts and alerts.
+          </p>
         );
       }
       return (
-        <AnomalyTimelinePanel
+        <ChartsAndAlerts
           timeline={timeline}
           anomalies={anomalies}
           selectedAnomalyId={selectedAnomalyId}
-          onInspectAnomaly={handleInspectAnomaly}
+          onCheckCause={handleCheckCause}
         />
       );
     }
 
-    if (activeTab === "rca") {
-      if (!hasCompletedRun) {
+    if (tab === "root-cause") {
+      if (!isCompleted) {
         return (
-          <OverviewCards
-            runDetail={runDetail}
-            quality={quality}
-            rca={rca}
-            onNavigate={setActiveTab}
-          />
+          <p className="muted" style={{ margin: 0 }}>
+            Click <strong>Run Analysis</strong> above to view root-cause candidates.
+          </p>
         );
       }
       return (
-        <RcaWorkspacePanel
+        <RootCauseView
           anomalies={anomalies}
           rca={rca}
           selectedAnomalyId={selectedAnomalyId}
@@ -142,91 +99,93 @@ export function DashboardPage() {
       );
     }
 
-    if (activeTab === "quality") {
-      return <DataQualityPanel quality={quality} />;
+    if (tab === "history") {
+      return (
+        <div className="stack">
+          <PastRuns
+            runs={runs}
+            selectedRunId={selectedRunId}
+            onSelectRun={handleOpenRun}
+          />
+          <DataHealth quality={quality} />
+          <Datasets
+            datasets={datasets}
+            submitting={submittingDataset}
+            onAdd={registerDataset}
+          />
+        </div>
+      );
     }
 
     return (
-      <OverviewCards
+      <SummaryView
         runDetail={runDetail}
         quality={quality}
         rca={rca}
-        onNavigate={setActiveTab}
+        onOpenTab={setTab}
       />
     );
   }
 
   return (
-    <div className="workspace-layout">
-      <aside className="sidebar">
-        <div className="sidebar-brand">
-          <div className="brand-title">Telemetry Diagnosis</div>
-          <div className="brand-subtitle">Failure Detection &amp; RCA</div>
+    <div className="app-shell">
+      <header className="app-header">
+        <div className="container header-row">
+          <div>
+            <h1 className="app-title">Software Failure Detection &amp; Root Cause Analysis</h1>
+            <p className="app-subtitle">
+              1. Pick a scenario &amp; detection mode · 2. Inspect Charts &amp; Alerts · 3. Review the ranked Root Cause.
+            </p>
+          </div>
+          <ServerStatus health={health} loading={loading} onRefresh={() => refresh()} />
         </div>
 
-        <nav className="sidebar-nav" aria-label="Dashboard sections">
-          {navItems.map((item) => (
+        <div className="container nav-row" role="tablist" aria-label="Main sections">
+          {tabs.map((item) => (
             <button
               key={item.id}
               type="button"
-              className={`nav-item ${activeTab === item.id ? "nav-item-active" : ""}`}
-              onClick={() => setActiveTab(item.id)}
+              role="tab"
+              aria-selected={tab === item.id}
+              className={`tab-btn ${tab === item.id ? "tab-btn-active" : ""}`}
+              onClick={() => setTab(item.id)}
             >
               <span>{item.label}</span>
-              {item.badge !== null ? (
-                <span className="nav-badge">{item.badge}</span>
-              ) : null}
+              {item.count !== null ? <span className="tab-count">{item.count}</span> : null}
             </button>
           ))}
-        </nav>
+        </div>
+      </header>
 
-        <StatusBanner
-          health={health}
-          loading={loading}
-          onRefresh={() => refresh()}
-        />
-      </aside>
+      <section className="run-section">
+        <div className="container">
+          <RunBar
+            datasets={datasets}
+            running={runningAnalysis}
+            onRun={handleRun}
+          />
+        </div>
+      </section>
 
-      <div className="workspace-main">
-        <header className="topbar">
-          <div className="topbar-inner">
-            <RunControlsPanel
-              datasets={datasets}
-              running={runningAnalysis}
-              onRunAnalysis={handleRunAnalysis}
-            />
-            {runDetail ? (
-              <div className="active-run-pill">
-                <span className="muted">Viewing:</span>
-                <code>{runDetail.id}</code>
-                <span className={statusBadgeClass(runDetail.status)}>
-                  {runDetail.status}
-                </span>
-              </div>
-            ) : null}
+      <main className="container main-content">
+        {error ? (
+          <div className="error-box" role="alert">
+            {error}
           </div>
-        </header>
+        ) : null}
 
-        <main className="workspace-content">
-          {error ? (
-            <div className="error-box" role="alert">
-              {error}
-            </div>
-          ) : null}
+        {runningAnalysis ? (
+          <div className="info-box">
+            Scanning system data, detecting alerts, and ranking root causes...
+          </div>
+        ) : null}
 
-          {runningAnalysis ? (
-            <div className="info-box">
-              Running ingestion, preprocessing, anomaly detection, and RCA pipeline...
-            </div>
-          ) : null}
+        {loadingRunDetails ? (
+          <div className="info-box">Loading saved results...</div>
+        ) : null}
 
-          {loadingRunDetails ? (
-            <div className="info-box">Loading persisted run details from SQLite...</div>
-          ) : null}
-
-          {renderMainSection()}
-        </main>
-      </div>
+        {renderContent()}
+      </main>
     </div>
   );
 }

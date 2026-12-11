@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
+import { formatCaseName } from "../utils/formatters";
 
-export function RunControlsPanel({ datasets, running, onRunAnalysis }) {
+export function RunBar({ datasets, running, onRun }) {
   const [datasetId, setDatasetId] = useState("");
-  const [detectorName, setDetectorName] = useState("baseline_zscore");
+  const [detector, setDetector] = useState("baseline_zscore");
   const [windowSeconds, setWindowSeconds] = useState("60");
 
   useEffect(() => {
@@ -16,40 +17,40 @@ export function RunControlsPanel({ datasets, running, onRunAnalysis }) {
     if (!datasetId) {
       return;
     }
-    await onRunAnalysis({
+    await onRun({
       dataset_id: datasetId,
-      detector_name: detectorName,
+      detector_name: detector,
       window_seconds: Number(windowSeconds) || 60,
       configuration: {},
     });
   }
 
   return (
-    <form className="topbar-controls" onSubmit={handleSubmit}>
-      <label className="topbar-field topbar-field-wide">
-        <span>Dataset / Failure Case</span>
+    <form className="run-bar" onSubmit={handleSubmit}>
+      <label className="run-field run-field-wide">
+        <span>1. Choose System Scenario</span>
         <select
           value={datasetId}
           onChange={(e) => setDatasetId(e.target.value)}
           disabled={running || datasets.length === 0}
         >
           {datasets.length === 0 ? (
-            <option value="">No datasets available</option>
+            <option value="">No scenarios found</option>
           ) : (
             datasets.map((ds) => (
               <option key={ds.id} value={ds.id}>
-                {ds.name}
+                {formatCaseName(ds.id)}
               </option>
             ))
           )}
         </select>
       </label>
 
-      <label className="topbar-field">
-        <span>Detector</span>
+      <label className="run-field">
+        <span>2. Detection Mode</span>
         <select
-          value={detectorName}
-          onChange={(e) => setDetectorName(e.target.value)}
+          value={detector}
+          onChange={(e) => setDetector(e.target.value)}
           disabled={running}
         >
           <option value="baseline_zscore">Baseline Z-Score</option>
@@ -57,8 +58,8 @@ export function RunControlsPanel({ datasets, running, onRunAnalysis }) {
         </select>
       </label>
 
-      <label className="topbar-field">
-        <span>Window</span>
+      <label className="run-field">
+        <span>3. Time Window</span>
         <select
           value={windowSeconds}
           onChange={(e) => setWindowSeconds(e.target.value)}
@@ -72,10 +73,10 @@ export function RunControlsPanel({ datasets, running, onRunAnalysis }) {
 
       <button
         type="submit"
-        className="btn-primary"
+        className="btn-primary run-btn"
         disabled={running || datasets.length === 0}
       >
-        {running ? "Running Pipeline..." : "Run Analysis"}
+        {running ? "Running..." : "Run Analysis"}
       </button>
     </form>
   );
